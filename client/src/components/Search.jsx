@@ -46,7 +46,7 @@ function uniquePlaylistName(name, existing) {
   return `${base} (${n})`;
 }
 
-export default function Search({ service, spotifyToken, spotifyRestoring, queue, deletedHistory, historyRetentionDays = 30, members = [], djUserId, selfUserId, roomKind, canRename, listenerName, onRename, onAdd, onPlayTrack, onLoadPlaylist, onSpotifyLogin, onSpotifyConfirm, onSpotifyLogout, isDJ, canManageHistory, onClearHistory }) {
+export default function Search({ service, spotifyToken, spotifyRestoring, queue, deletedHistory, historyRetentionDays = 30, members = [], djUserId, selfUserId, roomKind, canRename, listenerName, onRename, onMakeDj, onAdd, onPlayTrack, onLoadPlaylist, onSpotifyLogin, onSpotifyConfirm, onSpotifyLogout, isDJ, canManageHistory, onClearHistory }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -720,9 +720,11 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
         {/* Tabs come first so they hold the same spot on every tab. They used to
             sit under the search row, which meant switching away from Search
             removed the field and jumped the whole strip upwards. */}
-        <div className="search-action-bar">
+        <div className="search-action-bar" role="tablist" aria-label="Panels">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'songs'}
             className={`btn-tab${activeTab === 'songs' ? ' active' : ''}`}
             onClick={() => {
               setActiveTab('songs');
@@ -734,6 +736,8 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'playlist'}
             className={`btn-tab${activeTab === 'playlist' ? ' active' : ''}`}
             onClick={() => {
               setActiveTab('playlist');
@@ -745,6 +749,8 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'history'}
             className={`btn-tab${activeTab === 'history' ? ' active' : ''}`}
             onClick={() => {
               setActiveTab('history');
@@ -756,6 +762,8 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'listeners'}
             className={`btn-tab${activeTab === 'listeners' ? ' active' : ''}`}
             onClick={() => {
               setActiveTab('listeners');
@@ -1015,6 +1023,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
           canRename={canRename}
           listenerName={listenerName}
           onRename={onRename}
+          onMakeDj={isDJ ? onMakeDj : undefined}
         />
       ) : activeTab === 'history' ? (
         <>

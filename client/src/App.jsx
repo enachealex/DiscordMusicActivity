@@ -141,7 +141,9 @@ export default function App() {
   });
   // DJ-claim request state
   const [claimRequest, setClaimRequest] = useState(null); // { claimerId, claimerUsername, countdown }
-  const [claimPending, setClaimPending] = useState(null); // { claimerUsername, countdown } 
+  const [claimPending, setClaimPending] = useState(null); // { claimerUsername, countdown }
+  // "Alex made you the DJ" — shown briefly to whoever the DJ hands the role to.
+  const [djHandoffNotice, setDjHandoffNotice] = useState(null);
   const [isMobileLayout, setIsMobileLayout] = useState(() => window.innerWidth <= 600);
   // Web solo sessions can keep their queue in this browser between visits.
   const [rememberQueue, setRememberQueueState] = useState(() => isWebMode && isRememberQueueEnabled());
@@ -349,6 +351,12 @@ export default function App() {
     return () => clearInterval(timer);
   }, [claimPending]);
 
+  useEffect(() => {
+    if (!djHandoffNotice) return undefined;
+    const t = setTimeout(() => setDjHandoffNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [djHandoffNotice]);
+
   // Clear pending claim when user becomes DJ
   useEffect(() => {
     if (user && room && user.id === room.djUserId && claimPending) {
@@ -553,9 +561,15 @@ export default function App() {
       const remembered = loadRememberedQueue();
       if (remembered) socket.emit('queue:restore', remembered);
     });
-    socket.on('dj:changed', ({ djUserId }) =>
-      setRoom((prev) => (prev ? { ...prev, djUserId } : prev))
-    );
+    socket.on('dj:changed', ({ djUserId, handedOverBy }) => {
+      setRoom((prev) => (prev ? { ...prev, djUserId } : prev));
+      // A claim request on screen is moot once the role has moved.
+      if (djUserId !== user.id) setClaimRequest(null);
+      if (handedOverBy !== undefined && djUserId === user.id) {
+        const name = handedOverBy && handedOverBy !== 'Dev User' ? handedOverBy : 'The DJ';
+        setDjHandoffNotice(`${name} made you the DJ`);
+      }
+    });
     socket.on('room:members', (list) => setMembers(Array.isArray(list) ? list : []));
     socket.on('dj:claim-request', ({ claimerId, claimerUsername }) => {
       setClaimRequest({ claimerId, claimerUsername, countdown: 10 });
@@ -1109,6 +1123,11 @@ export default function App() {
     socketRef.current?.emit('dj:claim-cancel');
     setClaimPending(null);
   }
+  // DJ only (the server checks too): pass the role to someone in the Listeners tab.
+  function makeDj(toUserId) {
+    if (!isDJ || !toUserId || toUserId === user?.id) return;
+    socketRef.current?.emit('dj:transfer', { toUserId });
+  }
   function handlePlayerReady(actions) {
     playerActionsRef.current = actions;
     // Push the current level at the new player. Without this the UI showed a
@@ -1461,6 +1480,7 @@ export default function App() {
           canRename={canSelfName}
           listenerName={listenerName}
           onRename={chooseListenerName}
+          onMakeDj={makeDj}
           isDJ={isDJ}
           canManageHistory={isDJ || detached}
           onAdd={addTrack}
@@ -1507,6 +1527,14 @@ export default function App() {
             <div className="toast-message">Requesting DJ role...</div>
             <div className="toast-countdown">{claimPending.countdown}s</div>
             <button className="btn-toast-cancel" onClick={cancelClaimRequest} title="Cancel DJ request">×</button>
+          </div>
+        </div>
+      )}
+
+      {djHandoffNotice && (
+        <div className="toast-claim-pending toast-dj-handoff" role="status" aria-live="polite">
+          <div className="toast-content">
+            <div className="toast-message">{djHandoffNotice}</div>
           </div>
         </div>
       )}

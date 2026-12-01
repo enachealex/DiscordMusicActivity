@@ -447,7 +447,24 @@ html.lanparty .app {
 .search-input-field { position: relative; flex: 1; min-width: 0; }
 /* Sits first in the wrapper now, so the column gap handles its spacing — a
    margin-top here would push the whole panel down. */
-.search-action-bar { display: flex; gap: 8px; }
+/* A real tab strip: a baseline runs under the row, inactive tabs sit recessed in
+   the darker page colour, and the active tab takes the panel's own colour and
+   drops its bottom edge so it joins the content below. */
+.search-action-bar {
+  display: flex;
+  /* Equal-height tabs: the Listeners count badge would otherwise make one taller. */
+  align-items: stretch;
+  gap: 4px;
+  box-shadow: inset 0 -1px 0 var(--border);
+  /* The panel colour the active tab merges into, and the idle tabs' colour.
+     Swapped for the phone's full-screen panel, which is the darker --bg. */
+  --tab-panel: var(--surface);
+  --tab-idle: var(--bg);
+}
+.search-panel.mobile-search-open .search-action-bar {
+  --tab-panel: var(--bg);
+  --tab-idle: var(--surface);
+}
 /* Leaves the mobile full-screen search. Sits at the start of the input row so it
    reads as a back affordance in the top-left corner. */
 .btn-mobile-search-back {
@@ -467,20 +484,34 @@ html.lanparty .app {
   color: var(--text);
 }
 .btn-tab {
-  padding: 7px 12px;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
   border: 1px solid var(--border);
-  background: transparent;
+  border-radius: 8px 8px 0 0;
+  background: var(--tab-idle);
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   /* The Listeners tab carries a count badge; keep it beside the label. */
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .btn-tab:hover { background: var(--surface2); color: var(--text); }
-.btn-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.btn-tab.active {
+  background: var(--tab-panel);
+  border-bottom-color: var(--tab-panel);
+  color: var(--text);
+  font-weight: 700;
+  /* Accent bar along the top edge of the selected tab. */
+  box-shadow: inset 0 3px 0 var(--accent);
+  cursor: default;
+}
 .search-input {
   width: 100%;
   padding: 7px 34px 7px 10px;
@@ -670,9 +701,10 @@ html.lanparty .app {
 .btn-new-playlist-create:hover {
   background: var(--accent-hover);
 }
-/* Secondary to "+ New Playlist": same shape, neutral fill. */
+/* Secondary to "+ New Playlist": same shape and size, neutral fill. The padding
+   matches .btn-new-playlist's (further down), which is what sizes the pair. */
 .btn-import-playlist {
-  padding: 10px 14px;
+  padding: 7px 10px;
   font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--border);
@@ -681,9 +713,14 @@ html.lanparty .app {
   color: var(--text);
   cursor: pointer;
 }
+/* The accent-border highlight both buttons in the playlist row share. */
 .btn-import-playlist:hover,
-.btn-import-playlist[aria-expanded="true"] {
+.btn-import-playlist:focus-visible,
+.btn-import-playlist[aria-expanded="true"],
+.btn-new-playlist:hover,
+.btn-new-playlist:focus-visible {
   border-color: var(--accent);
+  outline: none;
 }
 .btn-new-playlist-create:disabled {
   opacity: 0.55;
@@ -712,7 +749,7 @@ html.lanparty .app {
   margin-left: 6px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--surface2);
   color: var(--text);
   font-size: 11px;
   line-height: 18px;
@@ -720,7 +757,7 @@ html.lanparty .app {
   font-variant-numeric: tabular-nums;
 }
 .btn-tab.active .btn-tab-count {
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--accent);
   color: #fff;
 }
 .listeners-panel {
@@ -792,6 +829,55 @@ html.lanparty .app {
 .listeners-rename-btn {
   align-self: flex-start;
 }
+/* DJ hand-off: rows the DJ can right-click / long-press. No text selection or iOS
+   callout, or a long-press selects the name instead of opening the menu. */
+.listener-row--actionable {
+  cursor: context-menu;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.listener-row--actionable:hover,
+.listener-row--actionable:focus-visible,
+.listener-row--menu-open {
+  background: var(--surface2);
+}
+.listener-row--actionable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.listener-menu {
+  margin: 4px 10px 6px 50px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.listener-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.listener-menu-item:hover,
+.listener-menu-item:focus-visible {
+  background: var(--accent);
+  color: #fff;
+  outline: none;
+}
+.listeners-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
 /* Joining a party: who are you? */
 .name-prompt {
   display: flex;
@@ -847,14 +933,6 @@ html.lanparty .app {
   background: var(--surface2);
   color: var(--text);
   cursor: pointer;
-}
-.btn-new-playlist {
-  background: var(--accent);
-  color: #fff;
-  border-color: transparent;
-}
-.btn-new-playlist:hover {
-  background: var(--accent-hover);
 }
 .btn-back-playlist:hover {
   background: var(--surface);
@@ -979,7 +1057,6 @@ html.lanparty .app {
   color: var(--text);
   cursor: pointer;
 }
-.btn-new-playlist:hover,
 .btn-back-playlist:hover {
   background: var(--surface);
 }
@@ -2223,7 +2300,7 @@ html.lanparty .app {
   /* Tighter sides and gap so all four tabs fit a 360px phone on one row; on
      anything narrower the row scrolls sideways rather than spilling off-screen. */
   .search-action-bar {
-    gap: 6px;
+    gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -2285,6 +2362,13 @@ html.lanparty .app {
   .btn-new-playlist-create {
     flex: 1 1 auto;
     min-width: 120px;
+  }
+
+  /* "+ New Playlist" and Import split their row evenly. */
+  .playlist-creation-row > .btn-new-playlist,
+  .playlist-creation-row > .btn-import-playlist {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   /* That stretch is for the create-playlist row. In the open-playlist toolbar the

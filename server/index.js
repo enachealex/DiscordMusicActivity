@@ -663,6 +663,32 @@ io.on('connection', async (socket) => {
     djSocket?.emit('dj:claim-cancelled');
   });
 
+  // The DJ hands the role to someone else in the room (Listeners tab: right-click
+  // or long-press a listener). Only to someone connected right now, so the role
+  // can't be parked on an id nobody holds.
+  socket.on('dj:transfer', (payload) => {
+    if (userId !== room.djUserId) return;
+    const toUserId = String(payload?.toUserId ?? '');
+    if (!toUserId || toUserId === userId) return;
+    if (!roomMembers(channelId).some((m) => m.userId === toUserId)) return;
+
+    // A claim still waiting on this DJ is moot now: the role has moved on.
+    const pending = pendingClaims.get(channelId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pendingClaims.delete(channelId);
+      if (pending.claimerId !== toUserId) {
+        io.sockets.sockets.get(pending.claimerSocketId)?.emit('dj:claim-denied');
+      }
+    }
+
+    room.djUserId = toUserId;
+    io.to(channelId).emit('dj:changed', {
+      djUserId: room.djUserId,
+      handedOverBy: String(nameOf() || ''),
+    });
+  });
+
   // Drag-and-drop reorder
   socket.on('queue:reorder', ({ from, to }) => {
     if (typeof from !== 'number' || typeof to !== 'number') return;
