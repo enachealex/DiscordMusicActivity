@@ -10,6 +10,41 @@ function thumbSrc(url) {
   return url;
 }
 
+// True for a YouTube or YouTube Music link that names a playlist (list=… or a
+// /browse/VL… page). Mirrors extractYouTubePlaylistId on the server, which is
+// what actually validates it — this only decides whether to offer an import.
+function isPlaylistLink(text) {
+  const raw = String(text || '').trim();
+  if (!/youtu\.?be/i.test(raw)) return false;
+  try {
+    const url = new URL(raw.startsWith('http') ? raw : `https://${raw}`);
+    const host = url.hostname.replace(/^(www|m)\./, '');
+    if (host !== 'youtu.be' && !host.endsWith('youtube.com')) return false;
+    return !!url.searchParams.get('list') || /^\/browse\/VL/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function hasVideoId(text) {
+  try {
+    const raw = String(text || '').trim();
+    return !!new URL(raw.startsWith('http') ? raw : `https://${raw}`).searchParams.get('v');
+  } catch {
+    return false;
+  }
+}
+
+// "Playlist #1" again becomes "Playlist #1 (2)", so a re-import never hides the first.
+function uniquePlaylistName(name, existing) {
+  const base = String(name || '').trim() || 'Imported playlist';
+  const taken = new Set(existing.map((p) => p.name));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base} (${n})`)) n++;
+  return `${base} (${n})`;
+}
+
 export default function Search({ service, spotifyToken, spotifyRestoring, queue, deletedHistory, historyRetentionDays = 30, onAdd, onPlayTrack, onLoadPlaylist, onSpotifyLogin, onSpotifyConfirm, onSpotifyLogout, isDJ, canManageHistory, onClearHistory }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -38,6 +73,17 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
   const [showNewPlaylistInput, setShowNewPlaylistInput] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [pendingNewPlaylistTrack, setPendingNewPlaylistTrack] = useState(null);
+  // Importing a YouTube / YouTube Music playlist by its link.
+  const [showImportInput, setShowImportInput] = useState(false);
+  const [importUrl, setImportUrl] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
+  // { playlistId, text } — the summary shown on the playlist that was just imported.
+  const [importNotice, setImportNotice] = useState(null);
+  // A playlist link pasted into Search: offered as an import instead of being
+  // keyword-searched, which only ever turned up unrelated videos.
+  const [playlistLinkOffer, setPlaylistLinkOffer] = useState('');
+  const importInputRef = useRef(null);
   // Two-step "Clear History", like the queue's Clear: the first click arms the button,
   // a second click within a few seconds confirms. window.confirm() is not an option —
   // inside LAN Party's sandboxed frame (no allow-modals) it returns false without
@@ -103,6 +149,10 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
       playlistInputRef.current.focus();
     }
   }, [showNewPlaylistInput]);
+
+  useEffect(() => {
+    if (showImportInput && importInputRef.current) importInputRef.current.focus();
+  }, [showImportInput]);
 
   useEffect(() => {
     function handleCreateRequest(event) {
@@ -332,6 +382,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
     setShowMobileSearch(true);
     setPendingNewPlaylistTrack(track);
     setShowNewPlaylistInput(true);
+    setShowImportInput(false);
     setNewPlaylistName('');
     setPlaylistDropdown(null);
     setContextMenu(null);
@@ -361,6 +412,64 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
     setShowNewPlaylistInput(false);
     setNewPlaylistName('');
     setPendingNewPlaylistTrack(null);
+  }
+
+  function openImportInput(prefill = '') {
+    setActiveTab('playlist');
+    setShowMobileSearch(true);
+    setShowNewPlaylistInput(false);
+    setSelectedPlaylistId(null);
+    setImportUrl(prefill);
+    setImportError('');
+    setShowImportInput(true);
+  }
+
+  function cancelImport() {
+    setShowImportInput(false);
+    setImportUrl('');
+    setImportError('');
+  }
+
+  // Reads the playlist through the server and saves it as one of this browser's
+  // playlists, then opens it. Works from the Playlist tab and from a link pasted
+  // into Search; both land on the new playlist.
+  async function importPlaylist(link) {
+    const target = String(link || '').trim();
+    if (!target || importing) return;
+    setImporting(true);
+    setImportError('');
+    try {
+      const res = await fetch(`/api/youtube/playlist?url=${encodeURIComponent(target)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Import failed. Please try again.');
+      if (!data.tracks?.length) throw new Error('That playlist has no songs that can be played.');
+
+      const id = `pl-${Date.now()}`;
+      persistPlaylists((prev) => [
+        ...prev,
+        { id, name: uniquePlaylistName(data.title, prev), tracks: data.tracks },
+      ]);
+
+      const parts = [`Imported ${data.tracks.length} ${data.tracks.length === 1 ? 'song' : 'songs'} from YouTube.`];
+      if (data.skipped > 0) {
+        parts.push(`${data.skipped} unavailable (deleted or private) ${data.skipped === 1 ? 'was' : 'were'} left out.`);
+      }
+      if (data.truncated) {
+        parts.push(`The playlist has ${data.total}; only the first ${data.limit} were imported.`);
+      }
+      setImportNotice({ playlistId: id, text: parts.join(' ') });
+
+      setShowImportInput(false);
+      setImportUrl('');
+      setPlaylistLinkOffer('');
+      setActiveTab('playlist');
+      setShowMobileSearch(true);
+      setSelectedPlaylistId(id);
+    } catch (err) {
+      setImportError(err.message);
+    } finally {
+      setImporting(false);
+    }
   }
 
   function selectPlaylist(id) {
@@ -508,6 +617,19 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
     setActiveTab('songs');
     setSelectedPlaylistId(null);
     closeContextMenu();
+    setImportError('');
+
+    // A playlist link: offer to import it. A plain /playlist?list=… link has no
+    // single song in it, so searching its text only ever found unrelated videos —
+    // skip the search. A watch?v=…&list=… link (copied while a playlist was
+    // playing) still shows that one song, with the import offered alongside.
+    const playlistLink = isPlaylistLink(query);
+    setPlaylistLinkOffer(playlistLink ? query.trim() : '');
+    if (playlistLink && !hasVideoId(query)) {
+      setLoading(false);
+      return;
+    }
+
     try {
       const url =
         service === 'youtube'
@@ -532,6 +654,8 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
     setQuery('');
     setResults([]);
     setError('');
+    setPlaylistLinkOffer('');
+    setImportError('');
   }
 
   function formatDeletedTime(ts) {
@@ -685,6 +809,56 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
               <button type="button" className="btn-new-playlist" onClick={() => openNewPlaylistInput(null)}>
                 + New Playlist
               </button>
+              <button
+                type="button"
+                className="btn-import-playlist"
+                onClick={() => (showImportInput ? cancelImport() : openImportInput())}
+                aria-expanded={showImportInput}
+              >
+                Import
+              </button>
+              {showImportInput && (
+                <div className="new-playlist-entry">
+                  <input
+                    ref={importInputRef}
+                    className="new-playlist-input"
+                    type="url"
+                    inputMode="url"
+                    value={importUrl}
+                    onChange={(e) => {
+                      setImportUrl(e.target.value);
+                      setImportError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        importPlaylist(importUrl);
+                      }
+                      if (e.key === 'Escape') cancelImport();
+                    }}
+                    placeholder="Paste a YouTube or YouTube Music playlist link"
+                    disabled={importing}
+                  />
+                  <button
+                    type="button"
+                    className="btn-new-playlist-create"
+                    onClick={() => importPlaylist(importUrl)}
+                    disabled={importing || !importUrl.trim()}
+                  >
+                    {importing ? 'Importing…' : 'Import'}
+                  </button>
+                  <button type="button" className="btn-back-playlist" onClick={cancelImport} disabled={importing}>
+                    Cancel
+                  </button>
+                  {importError ? (
+                    <div className="playlist-input-hint playlist-import-error" role="alert">{importError}</div>
+                  ) : (
+                    <div className="playlist-input-hint">
+                      Public and unlisted playlists. Copy the link from Share → Copy link.
+                    </div>
+                  )}
+                </div>
+              )}
               {showNewPlaylistInput && (
                 <div className="new-playlist-entry">
                   <input
@@ -742,6 +916,10 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
                 </button>
               ) : null}
             </div>
+          ) : null}
+
+          {activePlaylist && importNotice?.playlistId === activePlaylist.id ? (
+            <div className="playlist-import-notice" role="status">{importNotice.text}</div>
           ) : null}
 
           {activePlaylist ? (
@@ -906,6 +1084,26 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
         </>
       ) : (
         <div className="search-results">
+          {playlistLinkOffer ? (
+            <div className="playlist-link-offer">
+              <div className="playlist-link-offer-text">
+                {hasVideoId(playlistLinkOffer)
+                  ? 'This song is part of a playlist. Import the whole playlist?'
+                  : 'That’s a playlist link. Import it into your playlists?'}
+              </div>
+              <button
+                type="button"
+                className="btn-new-playlist-create"
+                onClick={() => importPlaylist(playlistLinkOffer)}
+                disabled={importing}
+              >
+                {importing ? 'Importing…' : 'Import playlist'}
+              </button>
+              {importError ? (
+                <div className="playlist-import-error" role="alert">{importError}</div>
+              ) : null}
+            </div>
+          ) : null}
           {results.map((track) => {
             const isQueued = queuedIds.has(track.id);
             return (

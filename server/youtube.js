@@ -305,6 +305,157 @@ async function lookupYouTubeVideo(videoId) {
   };
 }
 
+// ── Playlist import ─────────────────────────────────────────────────────────
+// A pasted YouTube or YouTube Music playlist link becomes one of the listener's
+// saved playlists. This reads the playlist through the Data API — 1 quota unit per
+// 50 songs, against 100 for a single search — rather than running yt-dlp, which
+// would hold an extraction slot that playback needs.
+//
+// Capped: a playlist can hold 5,000 songs, the saved copy lives in browser
+// localStorage, and the queue-memory feature already stops at 300.
+const MAX_IMPORT_TRACKS = 500;
+
+// Account playlists the API cannot see without signing in to that account. They
+// answer "not found", which would read as a typo, so name them instead.
+const ACCOUNT_ONLY_LISTS = { LL: 'Liked videos', LM: 'Liked music', WL: 'Watch later' };
+
+// Accepts what people actually copy:
+//   https://music.youtube.com/playlist?list=ID
+//   https://www.youtube.com/playlist?list=ID
+//   https://www.youtube.com/watch?v=VIDEO&list=ID      (a video playing in a playlist)
+//   https://music.youtube.com/browse/VLID              (YouTube Music's album/playlist page)
+// Only a validated id leaves this function; the URL itself is never fetched.
+export function extractYouTubePlaylistId(input) {
+  const text = String(input || '').trim();
+  if (!/youtu\.?be/i.test(text)) return null;
+  let url;
+  try {
+    url = new URL(text.startsWith('http') ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^(www|m)\./, '');
+  if (host !== 'youtu.be' && !host.endsWith('youtube.com')) return null;
+  let id = url.searchParams.get('list');
+  if (!id) {
+    const m = /^\/browse\/VL([^/?#]+)/.exec(url.pathname);
+    if (m) id = m[1];
+  }
+  return id && /^[A-Za-z0-9_-]{2,64}$/.test(id) ? id : null;
+}
+
+// YouTube Music credits most songs to auto-generated "<Artist> - Topic" channels.
+function cleanArtist(channelTitle) {
+  return decodeHtmlEntities(String(channelTitle || '')).replace(/ - Topic$/, '');
+}
+
+function playlistApiError(err) {
+  const status = err.response?.status;
+  const reason = err.response?.data?.error?.errors?.[0]?.reason;
+  if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
+    return { status: 503, error: "YouTube's daily request limit for this app has been reached. Try again tomorrow." };
+  }
+  // Not found, or a private playlist (403 playlistForbidden): the caller explains.
+  if (status === 404 || reason === 'playlistNotFound' || reason === 'playlistForbidden') return null;
+  return { status: 502, error: 'YouTube did not answer. Please try again.' };
+}
+
+youtubeRouter.get('/playlist', async (req, res) => {
+  const playlistId = extractYouTubePlaylistId(req.query.url);
+  if (!playlistId) {
+    return res.status(400).json({ error: "That doesn't look like a YouTube playlist link — it should contain list=…" });
+  }
+  const notFound = () =>
+    res.status(404).json({
+      error: ACCOUNT_ONLY_LISTS[playlistId]
+        ? `"${ACCOUNT_ONLY_LISTS[playlistId]}" is private to your Google account. Copy those songs into a public or unlisted playlist and import that link instead.`
+        : "Couldn't find that playlist. Only public and unlisted playlists can be imported — private ones need to be shared first.",
+    });
+  // Known account-only lists can't succeed, so don't spend quota finding that out.
+  if (ACCOUNT_ONLY_LISTS[playlistId]) return notFound();
+
+  let meta;
+  try {
+    const { data } = await axios.get('https://www.googleapis.com/youtube/v3/playlists', {
+      params: { part: 'snippet,contentDetails', id: playlistId, key: YOUTUBE_API_KEY },
+    });
+    meta = data.items?.[0];
+  } catch (err) {
+    const mapped = playlistApiError(err);
+    if (!mapped) return notFound();
+    console.error('Playlist lookup error:', err.response?.data || err.message);
+    return res.status(mapped.status).json({ error: mapped.error });
+  }
+  if (!meta) return notFound();
+
+  const tracks = [];
+  let skipped = 0;
+  let pageToken;
+  let truncated = false;
+  // YouTube Music's curated lists (RDCLAK…) page badly: after the real entries
+  // the API keeps returning the same ones with a page token that never runs out,
+  // which filled a 52-song list up to the import cap with repeats. Track entries
+  // by playlist-item id — not video id, since a playlist may hold a song twice on
+  // purpose — and stop at the first page that adds nothing new.
+  const seenEntries = new Set();
+  try {
+    do {
+      const { data } = await axios.get('https://www.googleapis.com/youtube/v3/playlistItems', {
+        params: { part: 'snippet,status', playlistId, maxResults: 50, pageToken, key: YOUTUBE_API_KEY },
+      });
+      let newEntries = 0;
+      for (const item of data.items || []) {
+        if (seenEntries.has(item.id)) continue;
+        seenEntries.add(item.id);
+        newEntries++;
+        const s = item.snippet || {};
+        const videoId = s.resourceId?.videoId;
+        const privacy = item.status?.privacyStatus;
+        // Deleted and private entries stay in a playlist as placeholders with no
+        // owner; they can never play, so leave them out and say how many.
+        if (
+          !/^[a-zA-Z0-9_-]{11}$/.test(videoId || '') ||
+          privacy === 'private' ||
+          privacy === 'privacyStatusUnspecified' ||
+          !s.videoOwnerChannelTitle
+        ) {
+          skipped++;
+          continue;
+        }
+        if (tracks.length >= MAX_IMPORT_TRACKS) {
+          truncated = true;
+          break;
+        }
+        tracks.push({
+          id: videoId,
+          title: decodeHtmlEntities(s.title),
+          artist: cleanArtist(s.videoOwnerChannelTitle),
+          thumbnail: proxiedThumb(s.thumbnails?.medium?.url || s.thumbnails?.default?.url),
+          service: 'youtube',
+        });
+      }
+      pageToken = newEntries > 0 ? data.nextPageToken : undefined;
+      const total = data.pageInfo?.totalResults;
+      if (Number.isFinite(total) && seenEntries.size >= total) pageToken = undefined;
+    } while (pageToken && !truncated);
+  } catch (err) {
+    const mapped = playlistApiError(err);
+    if (!mapped) return notFound();
+    console.error('Playlist items error:', err.response?.data || err.message);
+    return res.status(mapped.status).json({ error: mapped.error });
+  }
+
+  res.json({
+    id: playlistId,
+    title: decodeHtmlEntities(meta.snippet?.title) || 'Imported playlist',
+    total: meta.contentDetails?.itemCount ?? tracks.length + skipped,
+    tracks,
+    skipped,
+    truncated,
+    limit: MAX_IMPORT_TRACKS,
+  });
+});
+
 youtubeRouter.get('/search', async (req, res) => {
   const { q } = req.query;
   if (!q) return res.status(400).json({ error: 'Query required' });
