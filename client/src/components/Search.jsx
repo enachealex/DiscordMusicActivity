@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadPlaylists, savePlaylists, subscribePlaylists } from '../playlistStore';
+import ListenersPanel from './ListenersPanel.jsx';
 
 function thumbSrc(url) {
   if (!url) return '';
@@ -45,7 +46,7 @@ function uniquePlaylistName(name, existing) {
   return `${base} (${n})`;
 }
 
-export default function Search({ service, spotifyToken, spotifyRestoring, queue, deletedHistory, historyRetentionDays = 30, onAdd, onPlayTrack, onLoadPlaylist, onSpotifyLogin, onSpotifyConfirm, onSpotifyLogout, isDJ, canManageHistory, onClearHistory }) {
+export default function Search({ service, spotifyToken, spotifyRestoring, queue, deletedHistory, historyRetentionDays = 30, members = [], djUserId, selfUserId, roomKind, canRename, listenerName, onRename, onAdd, onPlayTrack, onLoadPlaylist, onSpotifyLogin, onSpotifyConfirm, onSpotifyLogout, isDJ, canManageHistory, onClearHistory }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -753,6 +754,19 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
           >
             History
           </button>
+          <button
+            type="button"
+            className={`btn-tab${activeTab === 'listeners' ? ' active' : ''}`}
+            onClick={() => {
+              setActiveTab('listeners');
+              setSelectedPlaylistId(null);
+              closeContextMenu();
+            }}
+            aria-label={`Listeners, ${members.length} here`}
+          >
+            Listeners
+            {members.length > 0 && <span className="btn-tab-count">{members.length}</span>}
+          </button>
         </div>
 
         {/* The row survives on every tab even though the field does not, because
@@ -992,6 +1006,16 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
             </div>
           )}
         </div>
+      ) : activeTab === 'listeners' ? (
+        <ListenersPanel
+          members={members}
+          djUserId={djUserId}
+          selfUserId={selfUserId}
+          roomKind={roomKind}
+          canRename={canRename}
+          listenerName={listenerName}
+          onRename={onRename}
+        />
       ) : activeTab === 'history' ? (
         <>
         {canManageHistory && (

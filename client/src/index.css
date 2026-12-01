@@ -475,6 +475,8 @@ html.lanparty .app {
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
+  /* The Listeners tab carries a count badge; keep it beside the label. */
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 .btn-tab:hover { background: var(--surface2); color: var(--text); }
@@ -703,6 +705,115 @@ html.lanparty .app {
   border-left: 3px solid var(--accent);
   border-radius: 8px;
 }
+/* ── Listeners tab ─────────────────── */
+.btn-tab-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.btn-tab.active .btn-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.listeners-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.listeners-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.listener-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.listener-row--self {
+  background: var(--surface2);
+}
+.listener-avatar {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+}
+.listener-row--self .listener-avatar {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.listener-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.listener-tags {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.listener-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.listener-tag--dj {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.listeners-rename-btn {
+  align-self: flex-start;
+}
+/* Joining a party: who are you? */
+.name-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(88, 101, 242, 0.1);
+  border-bottom: 1px solid var(--accent);
+}
+.name-prompt-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.name-prompt-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.name-prompt-row .new-playlist-input {
+  flex: 1 1 160px;
+}
+
 /* A playlist link pasted into Search becomes this offer instead of a keyword search. */
 .playlist-link-offer {
   display: flex;
@@ -2109,8 +2220,16 @@ html.lanparty .app {
     right: 8px;
   }
 
+  /* Tighter sides and gap so all four tabs fit a 360px phone on one row; on
+     anything narrower the row scrolls sideways rather than spilling off-screen. */
+  .search-action-bar {
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
   .btn-tab {
-    padding: 10px 16px;
+    flex-shrink: 0;
+    padding: 10px 10px;
     min-height: 44px;
     font-size: 13px;
   }

@@ -291,6 +291,41 @@ async function getRoom(channelId) {
 }
 
 // ────────────────────────────────────────────────
+// Who is listening
+// ────────────────────────────────────────────────
+// A name is whatever the listener calls themselves, so cap it and drop control
+// characters before it lands in everyone else's list.
+function cleanDisplayName(name) {
+  return String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32);
+}
+
+// Names a listener may set for themselves. LAN Party names are vouched for by the
+// host page and Discord names come from Discord, so those rooms can't be renamed
+// from here — it would let anyone in the channel pass as someone else.
+function allowsSelfNaming(channelId) {
+  return channelId.startsWith('lt:') || channelId.startsWith('solo:');
+}
+
+// One entry per listener, not per connection: a phone and a laptop signed in as the
+// same person are one listener on two devices.
+function roomMembers(channelId) {
+  const byUser = new Map();
+  for (const socketId of io.sockets.adapter.rooms.get(channelId) || []) {
+    const s = io.sockets.sockets.get(socketId);
+    if (!s) continue;
+    const memberId = String(s.handshake.query.userId);
+    const existing = byUser.get(memberId);
+    if (existing) existing.devices++;
+    else byUser.set(memberId, { userId: memberId, username: s.data.username || '', devices: 1 });
+  }
+  return [...byUser.values()];
+}
+
+function broadcastMembers(channelId) {
+  io.to(channelId).emit('room:members', roomMembers(channelId));
+}
+
+// ────────────────────────────────────────────────
 // Socket.io — real-time sync
 // ────────────────────────────────────────────────
 io.on('connection', async (socket) => {
@@ -305,6 +340,11 @@ io.on('connection', async (socket) => {
   // sign-in code) that arrived while the room was loading.
   attachSpotifySignIn(socket);
 
+  // Held on the socket rather than read from the handshake, because a listener who
+  // joins a party is asked for a name after they have already connected.
+  socket.data.username = cleanDisplayName(username);
+  const nameOf = () => socket.data.username;
+
   socket.join(channelId);
   const room = await getRoom(channelId);
 
@@ -314,7 +354,21 @@ io.on('connection', async (socket) => {
   }
 
   socket.emit('room:state', { ...room });
-  socket.to(channelId).emit('user:joined', { userId, username });
+  socket.to(channelId).emit('user:joined', { userId, username: nameOf() });
+  broadcastMembers(channelId);
+
+  // A listener naming (or renaming) themselves. Applies to every device they have in
+  // the room, so their phone and laptop don't show as two different people.
+  socket.on('user:rename', (name) => {
+    if (!allowsSelfNaming(channelId)) return;
+    const clean = cleanDisplayName(name);
+    if (!clean) return;
+    for (const socketId of io.sockets.adapter.rooms.get(channelId) || []) {
+      const s = io.sockets.sockets.get(socketId);
+      if (s && String(s.handshake.query.userId) === String(userId)) s.data.username = clean;
+    }
+    broadcastMembers(channelId);
+  });
   // Kick off URL resolution for the current track immediately on connect so
   // the audio cache is warm before the client requests it.
   warmUpcomingTracks(room);
@@ -328,7 +382,7 @@ io.on('connection', async (socket) => {
       artist: track.artist || '',
       thumbnail: track.thumbnail || '',
       service: track.service,
-      addedBy: username,
+      addedBy: nameOf(),
     });
     const shouldStart =
       room.currentIndex === -1 ||
@@ -417,7 +471,7 @@ io.on('connection', async (socket) => {
   socket.on('queue:remove', (index) => {
     if (typeof index !== 'number' || index < 0 || index >= room.queue.length) return;
     const [removedTrack] = room.queue.splice(index, 1);
-    pushDeletedHistory(room, removedTrack, String(username || userId));
+    pushDeletedHistory(room, removedTrack, String(nameOf() || userId));
     if (room.queue.length === 0) {
       room.currentIndex = -1;
       room.isPlaying = false;
@@ -438,7 +492,7 @@ io.on('connection', async (socket) => {
   socket.on('queue:clear', () => {
     if (userId !== room.djUserId) return;
     for (const track of room.queue) {
-      pushDeletedHistory(room, track, String(username || userId));
+      pushDeletedHistory(room, track, String(nameOf() || userId));
     }
     room.queue = [];
     room.currentIndex = -1;
@@ -503,7 +557,7 @@ io.on('connection', async (socket) => {
       artist: track.artist || '',
       thumbnail: track.thumbnail || '',
       service: track.service,
-      addedBy: username,
+      addedBy: nameOf(),
     });
     room.currentIndex = room.queue.length - 1;
     room.position = 0;
@@ -525,7 +579,7 @@ io.on('connection', async (socket) => {
         artist: track.artist || '',
         thumbnail: track.thumbnail || '',
         service: track.service,
-        addedBy: username,
+        addedBy: nameOf(),
       }));
     room.queue = playlistTracks;
     room.currentIndex = playlistTracks.length > 0 ? 0 : -1;
@@ -568,12 +622,12 @@ io.on('connection', async (socket) => {
 
     pendingClaims.set(channelId, {
       claimerId: userId,
-      claimerUsername: username,
+      claimerUsername: nameOf(),
       timer,
       claimerSocketId: socket.id,
     });
 
-    djSocket.emit('dj:claim-request', { claimerId: userId, claimerUsername: username });
+    djSocket.emit('dj:claim-request', { claimerId: userId, claimerUsername: nameOf() });
   });
 
   // Current DJ responds to a pending claim request
@@ -657,6 +711,9 @@ io.on('connection', async (socket) => {
         pendingClaims.delete(channelId);
       }
     }
+
+    // The socket has already left the room here, so this list is everyone else.
+    if (remaining > 0) broadcastMembers(channelId);
   });
 });
 

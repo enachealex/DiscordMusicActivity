@@ -15,6 +15,13 @@ import InstallAppBanner from './components/InstallAppBanner.jsx';
 import QueueMemory from './components/QueueMemory.jsx';
 import StableLabel from './components/StableLabel.jsx';
 import UpdateNotice from './components/UpdateNotice.jsx';
+import NamePrompt from './components/NamePrompt.jsx';
+import {
+  loadListenerName,
+  saveListenerName,
+  isNamePromptDismissed,
+  dismissNamePrompt,
+} from './listenerName.js';
 import { useMediaSession } from './useMediaSession.js';
 import BackgroundPlaybackPrompt from './components/BackgroundPlaybackPrompt.jsx';
 import { isNativeApp, readBackgroundPreference, writeBackgroundPreference } from './backgroundPlayback.js';
@@ -88,6 +95,12 @@ export default function App() {
   // signed in under their LAN Party name and, in a voice channel, the room is that
   // channel's. Stays false on the website, in Discord, and when the handshake fails.
   const [lanParty, setLanParty] = useState(false);
+  // Who is connected to this room, one entry per listener — from the server's
+  // room:members broadcast. Drives the Listeners tab.
+  const [members, setMembers] = useState([]);
+  // The name a web/Android listener chose for parties (see listenerName.js).
+  const [listenerName, setListenerName] = useState(loadListenerName);
+  const [namePromptDismissed, setNamePromptDismissed] = useState(isNamePromptDismissed);
   const [showDebug, setShowDebug] = useState(false);
   const [socketId, setSocketId] = useState(null);
   const [spotifyToken, setSpotifyToken] = useState(null);
@@ -369,7 +382,8 @@ export default function App() {
         stableDevId = `dev-${Math.random().toString(36).slice(2)}`;
         localStorage.setItem('dev-user-id', stableDevId);
       }
-      let userData = { id: stableDevId, username: 'Dev User' };
+      // A name chosen in an earlier party; LAN Party and Discord replace it below.
+      let userData = { id: stableDevId, username: loadListenerName() || 'Dev User' };
       // Web isolation: each visitor gets a private "solo:" room by default. A "Listen
       // Together" link (/room/CODE) joins the shared "lt:" room instead. Discord sets
       // channelId from the voice channel below.
@@ -474,10 +488,21 @@ export default function App() {
   // Queue memory applies to a private web session only. A party's queue belongs to
   // the party, and Discord rooms are the voice channel's, not this browser's.
   const isSoloWebSession = isWebMode && !!effectiveChannelId && effectiveChannelId.startsWith('solo:');
+  // Web and Android listeners name themselves when they're in a Listen Together party.
+  // LAN Party and Discord supply real names, and a solo listener has nobody to show.
+  const canSelfName = isWebMode && !lanParty && !!effectiveChannelId?.startsWith('lt:');
+
+  function chooseListenerName(name) {
+    const clean = saveListenerName(name);
+    if (!clean) return;
+    setListenerName(clean);
+    socketRef.current?.emit('user:rename', clean);
+  }
   useEffect(() => {
     if (!user || !effectiveChannelId) return;
     // Clear any prior room state so switching parties doesn't flash stale tracks.
     setRoom(null);
+    setMembers([]);
     // After patchUrlMappings, socket.io polling/WS to VITE_SERVER_URL is transparently
     // routed through Discord's /.proxy/ path. Force polling first — it always works
     // through Discord's HTTP proxy even if WebSocket upgrades are blocked by the sandbox.
@@ -530,6 +555,7 @@ export default function App() {
     socket.on('dj:changed', ({ djUserId }) =>
       setRoom((prev) => (prev ? { ...prev, djUserId } : prev))
     );
+    socket.on('room:members', (list) => setMembers(Array.isArray(list) ? list : []));
     socket.on('dj:claim-request', ({ claimerId, claimerUsername }) => {
       setClaimRequest({ claimerId, claimerUsername, countdown: 10 });
     });
@@ -554,6 +580,12 @@ export default function App() {
       // effect. Leaving the one-shot guard armed from the first connect is what
       // let a deploy take the listener's queue: the restore never ran again.
       restoreAttempted = false;
+      // A reconnect replays the handshake, which carries the name this socket was
+      // created with. A name chosen since then would silently revert, so restate
+      // it. LAN Party names come from the host and are left alone; the server
+      // ignores this outside party and solo rooms anyway.
+      const chosen = loadListenerName();
+      if (chosen && isWebMode && !lanParty) socket.emit('user:rename', chosen);
       // Confirm the recovery, then get out of the way.
       setUpdatePhase((prev) => (prev === 'updating' ? 'reconnected' : prev));
     });
@@ -1216,6 +1248,17 @@ export default function App() {
           inLanPartyChannel={lanParty && !!effectiveChannelId?.startsWith('lanparty:')}
         />
 
+        {/* Asked once, on joining a party, so the Listeners tab can say who's here. */}
+        {canSelfName && !listenerName && !namePromptDismissed && (
+          <NamePrompt
+            onSave={chooseListenerName}
+            onDismiss={() => {
+              dismissNamePrompt();
+              setNamePromptDismissed(true);
+            }}
+          />
+        )}
+
         {/* Install prompt: mobile browsers only. The Discord activity and the
             packaged app both suppress it (see InstallAppBanner), and inside LAN
             Party there is nothing to install — the listener is already in an app. */}
@@ -1407,6 +1450,13 @@ export default function App() {
           queue={activeRoom.queue}
           deletedHistory={activeRoom.deletedHistory || []}
           historyRetentionDays={activeRoom.historyRetentionDays || 30}
+          members={members}
+          djUserId={room?.djUserId}
+          selfUserId={user?.id}
+          roomKind={(effectiveChannelId || '').split(':')[0]}
+          canRename={canSelfName}
+          listenerName={listenerName}
+          onRename={chooseListenerName}
           isDJ={isDJ}
           canManageHistory={isDJ || detached}
           onAdd={addTrack}
