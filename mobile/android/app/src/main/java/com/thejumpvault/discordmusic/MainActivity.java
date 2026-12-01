@@ -26,6 +26,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Local plugins must be registered before the bridge starts in super.onCreate.
+        registerPlugin(AppUpdatePlugin.class);
         super.onCreate(savedInstanceState);
 
         requestNotificationPermissionIfNeeded();

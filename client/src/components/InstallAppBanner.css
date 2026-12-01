@@ -84,3 +84,10 @@
 .ib-steps strong {
   color: #f2f3f5;
 }
+
+/* In-app update prompt (AppUpdatePrompt) reuses this banner. */
+.ib-action:disabled {
+  opacity: 0.75;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}

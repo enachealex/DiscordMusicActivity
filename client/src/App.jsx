@@ -12,6 +12,7 @@ import ListenTogether from './components/ListenTogether.jsx';
 import EqSelector from './components/EqSelector.jsx';
 import DiscordParty from './components/DiscordParty.jsx';
 import InstallAppBanner from './components/InstallAppBanner.jsx';
+import AppUpdatePrompt from './components/AppUpdatePrompt.jsx';
 import QueueMemory from './components/QueueMemory.jsx';
 import StableLabel from './components/StableLabel.jsx';
 import UpdateNotice from './components/UpdateNotice.jsx';
@@ -1263,6 +1264,9 @@ export default function App() {
             packaged app both suppress it (see InstallAppBanner), and inside LAN
             Party there is nothing to install — the listener is already in an app. */}
         {isWebMode && !lanParty && isMobileLayout && <InstallAppBanner />}
+        {/* The installed Android app's counterpart: offers a newer shell build.
+            Renders nothing outside the Capacitor app. */}
+        {isWebMode && !lanParty && <AppUpdatePrompt />}
 
         <div className="service-row">
           <ServiceSelector

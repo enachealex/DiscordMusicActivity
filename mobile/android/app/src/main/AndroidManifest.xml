@@ -43,4 +43,9 @@
              in the notification shade. Requested at runtime in MainActivity. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- In-app updates (AppUpdatePlugin): lets the app hand a downloaded APK to
+         Android's installer. The user still confirms every install, and the first
+         time Android asks them to allow installs from this app. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

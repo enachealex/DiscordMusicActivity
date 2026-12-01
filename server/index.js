@@ -792,12 +792,29 @@ app.get('/health', (_req, res) => {
 // without the APK degrades to no banner rather than a dead link.
 const ANDROID_APK_FILENAME = 'JumpVaultMusic.apk';
 const androidApkPath = join(__dirname, 'downloads', ANDROID_APK_FILENAME);
+// Written next to the APK by publish:apk. The installed app compares its own
+// versionCode with this to offer an in-app update; without it, no update is offered.
+const androidVersionPath = join(__dirname, 'downloads', 'JumpVaultMusic.json');
+
+async function publishedAndroidVersion() {
+  try {
+    const { versionCode, versionName } = JSON.parse(await fs.readFile(androidVersionPath, 'utf8'));
+    return Number.isInteger(versionCode) && typeof versionName === 'string' ? { versionCode, versionName } : {};
+  } catch {
+    return {};
+  }
+}
 
 app.get('/download/android/meta', async (_req, res) => {
+  res.set('Cache-Control', 'no-cache');
   try {
     const stat = await fs.stat(androidApkPath);
-    res.set('Cache-Control', 'no-cache');
-    res.json({ available: true, sizeBytes: stat.size, updatedAt: stat.mtimeMs });
+    res.json({
+      available: true,
+      sizeBytes: stat.size,
+      updatedAt: stat.mtimeMs,
+      ...(await publishedAndroidVersion()),
+    });
   } catch {
     res.json({ available: false });
   }

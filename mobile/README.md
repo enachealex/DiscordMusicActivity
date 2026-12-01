@@ -52,6 +52,36 @@ simply shows no banner instead of a broken link.
 
 Add `release` to publish a signed build instead: `npm run publish:apk -- release`.
 
+### In-app updates (1.4 and later)
+
+Bump `versionCode` and `versionName` in `android/app/build.gradle` for every
+published build. `publish:apk` writes `server/downloads/JumpVaultMusic.json` with
+the built APK's version (taken from Gradle's `output-metadata.json`); commit it
+with the APK. `/download/android/meta` returns that version, and the installed app
+compares it with its own:
+
+- **1.4+** has the native `AppUpdate` plugin
+  ([`AppUpdatePlugin.java`](android/app/src/main/java/com/thejumpvault/discordmusic/AppUpdatePlugin.java)).
+  "Update" downloads the APK inside the app, checks it is a newer build of this
+  same package, and opens Android's installer. The user still taps Update there:
+  Android never installs a sideloaded app silently. The first time, Android asks
+  them to allow installs from Vault Music.
+- **1.3 and older** cannot report a version, so they always count as older. Their
+  prompt opens the APK in the phone's browser instead (`target="_blank"`, see
+  `MainActivity` below).
+
+No version file means no prompt, so publishing an APK without it is harmless.
+
+Only web-only changes never need any of this: the app loads the live site, so
+those reach phones on the next launch. A new APK is only for native changes.
+
+**Keep the signing key.** Android refuses an update signed with a different key.
+Published builds so far are debug builds signed with the debug keystore on the
+machine that built them (`%USERPROFILE%\.android\debug.keystore`). Building on
+another machine, or losing that file, means installed apps can no longer update
+and users have to uninstall first. Back that file up, or switch to release
+signing (below) — which itself is a one-time uninstall for everyone.
+
 ## iOS
 
 There's no APK equivalent — Apple doesn't allow sideloading. iPhone users install
@@ -97,6 +127,9 @@ otherwise). Don't ship that.
   browser. A plain WebView ignores those clicks. Spotify's token still comes back
   to the app because the server emits it over Socket.IO to the originating socket
   id, not just via the popup's `window.opener`.
+- `AppUpdatePlugin.java` (registered in `MainActivity`) powers the in-app update
+  prompt; see "In-app updates" above. It only downloads from the app's own
+  `server.url` host.
 - Capacitor already disables the WebView's media-gesture requirement, so autoplay
   works without extra config.
 - `www/offline.html` is shown if the server can't be reached (`server.errorPath`).
