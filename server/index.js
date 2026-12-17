@@ -862,7 +862,9 @@ app.get('/download/android', async (_req, res) => {
 
 // Serve React production build (client/dist) for Discord Activity
 const clientDist = join(__dirname, '../client/dist');
-app.use(express.static(clientDist));
+// extensions: lets /terms and /privacy (client/public/*.html) resolve without ".html";
+// those are the links given to Discord's Developer Portal.
+app.use(express.static(clientDist, { extensions: ['html'] }));
 // Express 5 path syntax: a bare '*' is rejected at startup. '/{*splat}' is the
 // catch-all that also matches '/' itself ('/*splat' would require a segment).
 app.get('/{*splat}', (_req, res) => {
