@@ -566,6 +566,72 @@ html.lanparty .app {
 .search-result-info { flex: 1; min-width: 0; }
 .search-result-info .title { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search-result-info .artist { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ── Recommendations (empty search box) ─────────────────────────────── */
+.recs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.recs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 6px;
+}
+.recs-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+.recs-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.btn-recs-refresh {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn-recs-refresh:hover,
+.btn-recs-refresh:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.btn-recs-refresh:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.rec-reason {
+  font-size: 10px;
+  color: #949cf7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.btn-recs-clear {
+  align-self: flex-start;
+  min-height: 32px;
+  margin: 4px 6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.btn-recs-clear:hover,
+.btn-recs-clear:focus-visible {
+  color: var(--text);
+}
 .history-removed-at {
   margin-top: 3px;
   font-size: 9px;
@@ -2421,6 +2487,16 @@ html.lanparty .app {
   .search-result-item img {
     width: 44px;
     height: 44px;
+  }
+
+  /* The buttons leave little width on a phone; one line cut the reason off
+     after "Because you added". Two lines fit inside the buttons' row height. */
+  .rec-reason {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.25;
   }
 
   .service-selector {

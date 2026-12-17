@@ -508,6 +508,179 @@ youtubeRouter.get('/search', async (req, res) => {
   }
 });
 
+// ── Recommendations ─────────────────────────────────────────────────────────
+// The client keeps each listener's taste on their own device (client/src/
+// tasteProfile.js) and sends only up to three seed song ids. For each seed the
+// server returns YouTube's own "Mix" for that song — the radio playlist YouTube
+// builds from one track — and the client does the ranking. Nothing about the
+// listener is stored here; the cache below is keyed by song id alone.
+//
+// The Data API refuses Mix playlists (playlistItems → 400), so they come from
+// yt-dlp, which costs no API quota. Mix lookups get their own small pool rather
+// than sharing the playback limiter: a burst of them must never delay a song
+// starting to play.
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const MAX_RECOMMEND_SEEDS = 3;
+const MIX_ENTRIES = 30;
+const MIX_TTL_MS = 24 * 60 * 60 * 1000;
+const MIX_FAILURE_TTL_MS = 10 * 60 * 1000;
+const MIX_CACHE_MAX = 500;
+const MIX_TIMEOUT_MS = 20000;
+const MAX_CONCURRENT_MIX = 2;
+// Past this many queued lookups, refuse rather than pile up yt-dlp runs.
+const MAX_MIX_WAITERS = 20;
+// Hour-long compilations and live streams are not songs to recommend.
+const MAX_RECOMMEND_DURATION_S = 15 * 60;
+
+const mixCache = new Map(); // seedId → { tracks, expiresAt } (tracks null = recent failure)
+const inflightMixes = new Map();
+let activeMixCount = 0;
+const mixWaiters = [];
+
+function acquireMixSlot() {
+  if (activeMixCount < MAX_CONCURRENT_MIX) {
+    activeMixCount++;
+    return Promise.resolve();
+  }
+  if (mixWaiters.length >= MAX_MIX_WAITERS) {
+    return Promise.reject(new Error('Too many recommendation lookups at once'));
+  }
+  return new Promise((resolve) => mixWaiters.push(resolve));
+}
+
+function releaseMixSlot() {
+  const next = mixWaiters.shift();
+  if (next) next(); // slot passes straight to the next waiter
+  else activeMixCount--;
+}
+
+function pruneMixCache() {
+  if (mixCache.size <= MIX_CACHE_MAX) return;
+  const now = Date.now();
+  for (const [id, entry] of mixCache) {
+    if (entry.expiresAt <= now) mixCache.delete(id);
+  }
+  // Still too big: drop the oldest insertions (Map keeps insertion order).
+  for (const id of mixCache.keys()) {
+    if (mixCache.size <= MIX_CACHE_MAX) break;
+    mixCache.delete(id);
+  }
+}
+
+// Lyric re-uploads are credited to whoever uploaded them ("MOSHPIT"), and VEVO
+// channels to "ArtistVEVO". When the channel isn't named in the title, a title of
+// the form "Artist - Song" names the real artist.
+function artistFromMixEntry(entry) {
+  const channel = cleanArtist(entry.channel || entry.uploader || '').trim();
+  const title = String(entry.title || '');
+  const dashed = title.match(/^(.+?)\s+[-–—]\s+.+$/);
+  if (dashed && (!channel || !title.toLowerCase().includes(channel.toLowerCase()))) {
+    return dashed[1].trim();
+  }
+  return channel;
+}
+
+function mixEntryToTrack(entry) {
+  return {
+    id: entry.id,
+    title: String(entry.title || ''),
+    artist: artistFromMixEntry(entry),
+    thumbnail: proxiedThumb(`https://i.ytimg.com/vi/${entry.id}/mqdefault.jpg`),
+    service: 'youtube',
+  };
+}
+
+async function fetchMix(seedId) {
+  await acquireMixSlot();
+  try {
+    const ytdlp = spawn(YTDLP_BIN, [
+      '--flat-playlist',
+      '--no-warnings',
+      '--playlist-end', String(MIX_ENTRIES),
+      '-J',
+      `https://www.youtube.com/watch?v=${seedId}&list=RD${seedId}`,
+    ]);
+    let stdout = '';
+    let stderr = '';
+    ytdlp.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > 5 * 1024 * 1024) ytdlp.kill('SIGKILL'); // a Mix is ~60 KB
+    });
+    ytdlp.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+
+    const exitCode = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        ytdlp.kill('SIGKILL');
+        reject(new Error(`yt-dlp Mix lookup timed out after ${Math.round(MIX_TIMEOUT_MS / 1000)}s`));
+      }, MIX_TIMEOUT_MS);
+      ytdlp.once('error', (err) => { clearTimeout(timer); reject(err); });
+      ytdlp.once('close', (code) => { clearTimeout(timer); resolve(code); });
+    });
+    if (exitCode !== 0) throw new Error(`yt-dlp exited ${exitCode}: ${stderr.trim().split('\n').pop() || ''}`);
+
+    const entries = JSON.parse(stdout)?.entries;
+    if (!Array.isArray(entries)) throw new Error('yt-dlp returned no Mix entries');
+    return entries
+      .filter((e) =>
+        e && VIDEO_ID_RE.test(String(e.id || '')) &&
+        e.id !== seedId && // a Mix starts with its own seed
+        e.live_status !== 'is_live' && e.live_status !== 'is_upcoming' &&
+        Number.isFinite(e.duration) && e.duration > 0 && e.duration <= MAX_RECOMMEND_DURATION_S
+      )
+      .map(mixEntryToTrack);
+  } finally {
+    releaseMixSlot();
+  }
+}
+
+// Cached Mix for a seed. Resolves to [] for a seed that failed recently (deleted,
+// private, region-blocked) instead of re-running yt-dlp on every request.
+function getMix(seedId) {
+  const cached = mixCache.get(seedId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.tracks ? Promise.resolve(cached.tracks) : Promise.reject(new Error('Mix failed recently'));
+  }
+  const existing = inflightMixes.get(seedId);
+  if (existing) return existing;
+
+  const promise = fetchMix(seedId)
+    .then((tracks) => {
+      mixCache.set(seedId, { tracks, expiresAt: Date.now() + MIX_TTL_MS });
+      pruneMixCache();
+      return tracks;
+    })
+    .catch((err) => {
+      // Only remember real failures, not "the pool was full right now".
+      if (!/Too many recommendation lookups/.test(err.message)) {
+        mixCache.set(seedId, { tracks: null, expiresAt: Date.now() + MIX_FAILURE_TTL_MS });
+        pruneMixCache();
+      }
+      throw err;
+    })
+    .finally(() => inflightMixes.delete(seedId));
+  inflightMixes.set(seedId, promise);
+  return promise;
+}
+
+youtubeRouter.get('/recommend', async (req, res) => {
+  const seeds = [...new Set(String(req.query.seeds || '').split(',').map((s) => s.trim()))]
+    .filter((id) => VIDEO_ID_RE.test(id))
+    .slice(0, MAX_RECOMMEND_SEEDS);
+  if (seeds.length === 0) return res.status(400).json({ error: 'seeds required' });
+
+  const settled = await Promise.allSettled(seeds.map(getMix));
+  const mixes = {};
+  settled.forEach((result, i) => {
+    if (result.status === 'fulfilled') mixes[seeds[i]] = result.value;
+    else console.warn(`Mix lookup failed for ${seeds[i]}: ${result.reason?.message}`);
+  });
+  res.set('Cache-Control', 'no-store');
+  if (Object.keys(mixes).length === 0) {
+    return res.status(502).json({ error: 'Recommendations are unavailable right now' });
+  }
+  res.json({ mixes });
+});
+
 // Serve a live broadcast as continuous audio the <audio> element can play.
 // Range requests are meaningless here (there is no end and no seeking), so this
 // answers 200 with an open-ended body rather than 206.

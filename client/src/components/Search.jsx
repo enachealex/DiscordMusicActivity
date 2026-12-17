@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadPlaylists, savePlaylists, subscribePlaylists } from '../playlistStore';
 import ListenersPanel from './ListenersPanel.jsx';
+import {
+  chooseSeeds,
+  clearTasteProfile,
+  hasTasteHistory,
+  loadTasteProfile,
+  onTasteProfileChange,
+  rankRecommendations,
+  recordPick,
+  recordSearch,
+  tasteProfileVersion,
+} from '../tasteProfile.js';
+
+// A shown recommendation list is refreshed after this long even if nothing changed.
+const RECS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 function thumbSrc(url) {
   if (!url) return '';
@@ -92,6 +106,17 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
   const [clearHistoryArmed, setClearHistoryArmed] = useState(false);
   const clearHistoryTimerRef = useRef(null);
   const queuedIds = useMemo(() => new Set((queue || []).map((track) => track.id)), [queue]);
+
+  // Recommendations for the empty search box. Built on this device from what the
+  // listener searches for and adds (tasteProfile.js); the server only sees seed ids.
+  const [recs, setRecs] = useState({ status: 'idle', items: [], version: null, at: 0 });
+  const [tasteVersion, setTasteVersion] = useState(() => tasteProfileVersion());
+  const [clearRecsArmed, setClearRecsArmed] = useState(false);
+  const recsRequestRef = useRef(0);
+  const recsWasVisibleRef = useRef(false);
+  const clearRecsTimerRef = useRef(null);
+  useEffect(() => onTasteProfileChange(() => setTasteVersion(tasteProfileVersion())), []);
+  useEffect(() => () => clearTimeout(clearRecsTimerRef.current), []);
   // The server already prunes to its retention window; this second filter only
   // hides anything that slipped through. It has to use the SAME window the server
   // does — hardcoding 7 here would quietly cap the list at a week no matter what
@@ -261,6 +286,34 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
       setCopyStatus('Copy blocked; select the link and press Ctrl+C');
     }
   }
+
+  // Shown in place of results while the search box is empty — and only then.
+  const recsVisible =
+    service === 'youtube' &&
+    activeTab === 'songs' &&
+    !query.trim() &&
+    results.length === 0 &&
+    !loading &&
+    !error &&
+    !playlistLinkOffer &&
+    (!isMobileLayout || showMobileSearch);
+
+  // Must stay above the Spotify early return below: hooks may not change in
+  // number between renders.
+  // Load when the list comes into view and is missing, failed, old, or built from
+  // an older profile. Not on every pick: that would reshuffle the list under the
+  // listener's finger while they add from it.
+  useEffect(() => {
+    const becameVisible = recsVisible && !recsWasVisibleRef.current;
+    recsWasVisibleRef.current = recsVisible;
+    if (!becameVisible) return;
+    const stale =
+      recs.status === 'idle' ||
+      recs.status === 'error' ||
+      recs.version !== tasteVersion ||
+      Date.now() - recs.at > RECS_MAX_AGE_MS;
+    if (stale) loadRecommendations();
+  }, [recsVisible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Show Spotify connect prompt when service is Spotify but not authenticated
   if (service === 'spotify' && !spotifyToken) {
@@ -536,6 +589,9 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
       track,
       x: rect.left,
       y: rect.bottom + 4,
+      // Only search results and recommendations open it this way; adding one of
+      // those to a playlist counts as a pick for recommendations.
+      fromSearch: true,
     });
   }
 
@@ -630,6 +686,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
       setLoading(false);
       return;
     }
+    if (!playlistLink) recordSearch(query);
 
     try {
       const url =
@@ -684,6 +741,93 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
     setClearHistoryArmed(false);
     onClearHistory?.();
     closeContextMenu();
+  }
+
+  async function loadRecommendations() {
+    const profile = loadTasteProfile();
+    const version = tasteProfileVersion(profile);
+    const request = ++recsRequestRef.current;
+    if (!hasTasteHistory(profile)) {
+      setRecs({ status: 'empty', items: [], version, at: Date.now() });
+      return;
+    }
+    const seeds = chooseSeeds(profile);
+    setRecs((prev) => ({ ...prev, status: 'loading', version }));
+    try {
+      const res = await fetch(`/api/youtube/recommend?seeds=${seeds.map((s) => s.id).join(',')}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { mixes } = await res.json();
+      if (request !== recsRequestRef.current) return;
+      setRecs({ status: 'ready', items: rankRecommendations(mixes, seeds, profile), version, at: Date.now() });
+    } catch {
+      if (request !== recsRequestRef.current) return;
+      setRecs((prev) => ({ ...prev, status: 'error', version, at: Date.now() }));
+    }
+  }
+
+
+  function handleClearRecs() {
+    clearTimeout(clearRecsTimerRef.current);
+    if (!clearRecsArmed) {
+      setClearRecsArmed(true);
+      clearRecsTimerRef.current = setTimeout(() => setClearRecsArmed(false), 3000);
+      return;
+    }
+    setClearRecsArmed(false);
+    recsRequestRef.current++;
+    clearTasteProfile();
+    setRecs({ status: 'empty', items: [], version: tasteProfileVersion(), at: Date.now() });
+  }
+
+  // One row of search results or recommendations.
+  function renderTrackRow(track, { reason } = {}) {
+    const isQueued = queuedIds.has(track.id);
+    return (
+      <div key={track.id} className="search-result-item"
+        onTouchStart={(e) => {
+          const timer = setTimeout(() => {
+            const touch = e.touches?.[0];
+            setPlaylistDropdown({ track, x: touch?.clientX || 0, y: (touch?.clientY || 0) + 20, fromSearch: true });
+          }, 500);
+          longPressTimerRef.current = timer;
+        }}
+        onTouchEnd={() => clearTimeout(longPressTimerRef.current)}
+        onTouchMove={() => clearTimeout(longPressTimerRef.current)}
+      >
+        {track.thumbnail && <img src={thumbSrc(track.thumbnail)} alt="" loading="lazy" />}
+        <div className="search-result-info">
+          <div className="title">{track.title}</div>
+          <div className="artist">{track.artist}</div>
+          {reason && <div className="rec-reason">{reason}</div>}
+        </div>
+        <div className="search-result-actions">
+          <button
+            className={`btn-add${isQueued ? ' added' : ''}`}
+            onClick={() => {
+              handleAdd(track);
+              recordPick(track);
+            }}
+            disabled={isQueued}
+          >
+            {isQueued ? '✓ Added' : '+ Queue'}
+          </button>
+          <div className="playlist-dropdown">
+            <button
+              className="btn-add-playlist"
+              onClick={(e) => {
+                if (playlists.length === 0) {
+                  createPlaylistFromSong(track);
+                } else {
+                  openPlaylistDropdown(e, track);
+                }
+              }}
+            >
+              + Playlist
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -1073,7 +1217,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
                   onTouchEnd={() => clearTimeout(longPressTimerRef.current)}
                   onTouchMove={() => clearTimeout(longPressTimerRef.current)}
                 >
-                  {track.thumbnail && <img src={thumbSrc(track.thumbnail)} alt="" />}
+                  {track.thumbnail && <img src={thumbSrc(track.thumbnail)} alt="" loading="lazy" />}
                   <div className="search-result-info">
                     <div className="title">
                       {track.title}
@@ -1137,51 +1281,43 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
               ) : null}
             </div>
           ) : null}
-          {results.map((track) => {
-            const isQueued = queuedIds.has(track.id);
-            return (
-              <div key={track.id} className="search-result-item"
-                onTouchStart={(e) => {
-                  const timer = setTimeout(() => {
-                    const touch = e.touches?.[0];
-                    setPlaylistDropdown({ track, x: touch?.clientX || 0, y: (touch?.clientY || 0) + 20 });
-                  }, 500);
-                  longPressTimerRef.current = timer;
-                }}
-                onTouchEnd={() => clearTimeout(longPressTimerRef.current)}
-                onTouchMove={() => clearTimeout(longPressTimerRef.current)}
-              >
-                {track.thumbnail && <img src={thumbSrc(track.thumbnail)} alt="" />}
-                <div className="search-result-info">
-                  <div className="title">{track.title}</div>
-                  <div className="artist">{track.artist}</div>
+          {results.map((track) => renderTrackRow(track))}
+          {recsVisible && (
+            <div className="recs" aria-live="polite">
+              <div className="recs-header">
+                <div>
+                  <div className="recs-title">Recommended for you</div>
+                  <div className="recs-sub">From what you search for and add on this device.</div>
                 </div>
-                <div className="search-result-actions">
+                {recs.status !== 'empty' && (
                   <button
-                    className={`btn-add${isQueued ? ' added' : ''}`}
-                    onClick={() => handleAdd(track)}
-                    disabled={isQueued}
+                    type="button"
+                    className="btn-recs-refresh"
+                    onClick={loadRecommendations}
+                    disabled={recs.status === 'loading'}
                   >
-                    {isQueued ? '✓ Added' : '+ Queue'}
+                    {recs.status === 'loading' ? 'Finding…' : '↻ Refresh'}
                   </button>
-                  <div className="playlist-dropdown">
-                    <button
-                      className="btn-add-playlist"
-                      onClick={(e) => {
-                        if (playlists.length === 0) {
-                          createPlaylistFromSong(track);
-                        } else {
-                          openPlaylistDropdown(e, track);
-                        }
-                      }}
-                    >
-                      + Playlist
-                    </button>
-                  </div>
-                </div>
+                )}
               </div>
-            );
-          })}
+              {recs.status === 'empty' ? (
+                <div className="queue-empty">Add songs from your searches and recommendations will show up here.</div>
+              ) : recs.items.length > 0 ? (
+                recs.items.map((track) => renderTrackRow(track, { reason: track.reason }))
+              ) : recs.status === 'error' ? (
+                <div className="queue-empty">Couldn’t load recommendations right now. Try Refresh in a moment.</div>
+              ) : recs.status === 'ready' ? (
+                <div className="queue-empty">Nothing new to suggest yet. Add a few more songs.</div>
+              ) : (
+                <div className="queue-empty">Finding songs for you…</div>
+              )}
+              {recs.status !== 'empty' && (
+                <button type="button" className="btn-recs-clear" onClick={handleClearRecs}>
+                  {clearRecsArmed ? 'Tap again to clear' : 'Clear my recommendations'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1199,6 +1335,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
               className="playlist-dropdown-item"
               onClick={() => {
                 addSongToPlaylist(playlistDropdown.track, playlist.id);
+                if (playlistDropdown.fromSearch) recordPick(playlistDropdown.track);
                 setPlaylistDropdown(null);
               }}
             >
