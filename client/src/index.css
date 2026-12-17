@@ -611,11 +611,26 @@ html.lanparty .app {
 }
 .rec-reason {
   font-size: 10px;
+  line-height: 1.3;
   color: #949cf7;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
+/* A recommendation row is a grid so the reason can sit outside the narrow
+   title column: beside the thumbnail on desktop, and across the full width
+   under the title on phones, where the two buttons leave the title ~100px. */
+.search-result-item--rec {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "thumb info   actions"
+    "thumb reason actions";
+  column-gap: 8px;
+  row-gap: 1px;
+}
+.search-result-item--rec > img { grid-area: thumb; align-self: center; }
+.search-result-item--rec > .search-result-info { grid-area: info; align-self: end; }
+.search-result-item--rec > .rec-reason { grid-area: reason; align-self: start; }
+.search-result-item--rec > .search-result-actions { grid-area: actions; align-self: center; }
 .btn-recs-clear {
   align-self: flex-start;
   min-height: 32px;
@@ -2489,14 +2504,19 @@ html.lanparty .app {
     height: 44px;
   }
 
-  /* The buttons leave little width on a phone; one line cut the reason off
-     after "Because you added". Two lines fit inside the buttons' row height. */
+  /* Phones: the reason gets its own line under the title, running beneath
+     the buttons too, so it shows whole instead of being cut off. */
+  .search-result-item--rec {
+    grid-template-areas:
+      "thumb info   actions"
+      ".     reason reason";
+    row-gap: 4px;
+  }
+  .search-result-item--rec > .search-result-info {
+    align-self: center;
+  }
   .rec-reason {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    line-height: 1.25;
+    font-size: 11px;
   }
 
   .service-selector {

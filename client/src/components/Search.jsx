@@ -783,7 +783,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
   function renderTrackRow(track, { reason } = {}) {
     const isQueued = queuedIds.has(track.id);
     return (
-      <div key={track.id} className="search-result-item"
+      <div key={track.id} className={`search-result-item${reason ? ' search-result-item--rec' : ''}`}
         onTouchStart={(e) => {
           const timer = setTimeout(() => {
             const touch = e.touches?.[0];
@@ -798,8 +798,8 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
         <div className="search-result-info">
           <div className="title">{track.title}</div>
           <div className="artist">{track.artist}</div>
-          {reason && <div className="rec-reason">{reason}</div>}
         </div>
+        {reason && <div className="rec-reason">{reason}</div>}
         <div className="search-result-actions">
           <button
             className={`btn-add${isQueued ? ' added' : ''}`}
