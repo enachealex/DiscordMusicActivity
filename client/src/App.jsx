@@ -238,12 +238,12 @@ export default function App() {
     return new Promise((resolve) => {
       const socket = socketRef.current;
       if (!socket?.connected) {
-        resolve({ ok: false, message: 'Music DJ is not connected right now. Wait a moment and try again.' });
+        resolve({ ok: false, message: 'Vault Music is not connected right now. Wait a moment and try again.' });
         return;
       }
       socket.timeout(8000).emit('spotify-auth:confirm', { code }, (err, result) => {
         resolve(err || !result
-          ? { ok: false, message: 'No answer from Music DJ. Check your connection and try again.' }
+          ? { ok: false, message: 'No answer from Vault Music. Check your connection and try again.' }
           : result);
       });
     });

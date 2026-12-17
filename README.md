@@ -122,13 +122,13 @@ Vite entirely:
 1. **LAN Party**: build its client and run its server, which serves the built client on
    `http://localhost:3000` (in the LAN Party repo: build the client, then start the
    server; do not run its `npm run dev` client).
-2. **Music DJ**: `npm run dev` here — Vite on `http://localhost:5173`, the API on
+2. **Vault Music**: `npm run dev` here — Vite on `http://localhost:5173`, the API on
    `http://localhost:3001`. Register the hosted app in LAN Party with the origin
    `http://localhost:5173`.
 
 A dev build accepts `http://localhost:3000` as a LAN Party host automatically. For any
 other arrangement (LAN Party's own Vite dev server, another port, a LAN address), set
-the origin it is served from in the root `.env` and **restart** Music DJ's Vite, which
+the origin it is served from in the root `.env` and **restart** Vault Music's Vite, which
 reads `.env` only at startup:
 
 ```bash

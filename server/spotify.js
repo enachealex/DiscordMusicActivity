@@ -143,7 +143,7 @@ function confirmSignIn(socket, rawCode) {
   const refused = (reason, message, extra) => ({ ok: false, reason, message, ...extra });
   const pending = pendingConfirmations.get(socket.id);
   if (!pending) {
-    return refused('none', 'No Spotify sign-in is waiting for a code. It may have expired, or Music DJ reconnected since you started. Start again.');
+    return refused('none', 'No Spotify sign-in is waiting for a code. It may have expired, or Vault Music reconnected since you started. Start again.');
   }
   if (pending.exp <= Date.now()) {
     pendingConfirmations.delete(socket.id);
@@ -274,7 +274,7 @@ function readLoginRequest(req) {
   // confirm the code. Without a live one the sign-in could never finish, so say so
   // now rather than after the user has been through Spotify.
   if (!socketConnected(socketId)) {
-    return { error: 'this link is out of date (Music DJ has reconnected since it was made). Go back to Music DJ and use the link shown there.' };
+    return { error: 'this link is out of date (Vault Music has reconnected since it was made). Go back to Vault Music and use the link shown there.' };
   }
   const userId = firstQueryString(req.query.userId).slice(0, 128);
   return { socketId, userId, origin, clientOrigin };
@@ -380,7 +380,7 @@ spotifyRouter.post('/refresh', async (req, res) => {
 function sendCallbackFailure(res, status, message) {
   res.set('Cache-Control', 'no-store');
   res.set('Referrer-Policy', 'no-referrer');
-  res.status(status).type('text/plain').send(`${message}\n\nClose this window and start the Spotify sign-in again from Music DJ.`);
+  res.status(status).type('text/plain').send(`${message}\n\nClose this window and start the Spotify sign-in again from Vault Music.`);
 }
 
 // The page that ends a sign-in in the browser. It carries the code and nothing else:
@@ -394,7 +394,7 @@ function sendCodePage(res, code) {
   res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your Spotify code for Music DJ</title>
+<title>Your Spotify code for Vault Music</title>
 <style>
 body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#121212;color:#fff;}
 main{box-sizing:border-box;width:100%;max-width:440px;padding:24px 20px;text-align:center;}
@@ -404,10 +404,10 @@ p{font-size:16px;line-height:1.5;margin:0 0 16px;}
 .note{font-size:13px;color:#b3b3b3;margin:0;}
 </style>
 </head><body><main>
-<p>Type this code into Music DJ to finish connecting Spotify.</p>
+<p>Type this code into Vault Music to finish connecting Spotify.</p>
 <p class="code">${code}</p>
 <p class="warn"><strong>Only do this if you started connecting Spotify yourself, just now.</strong> If someone sent you this link, close this page &mdash; entering the code in someone else's app would give them access to your Spotify. Never tell anyone this code.</p>
-<p class="note">The code works for 5 minutes, in the Music DJ window that started this sign-in. You can close this page once Music DJ is connected.</p>
+<p class="note">The code works for 5 minutes, in the Vault Music window that started this sign-in. You can close this page once Vault Music is connected.</p>
 </main></body></html>`);
 }
 
@@ -431,7 +431,7 @@ export async function handleSpotifyCallback(req, res) {
   // request. If it has gone there is nobody to type the code, so the authorization
   // code is left unspent and no tokens are ever made.
   const { origin, socketId } = login;
-  const appGone = 'Music DJ is no longer connected in the window that started this sign-in.';
+  const appGone = 'Vault Music is no longer connected in the window that started this sign-in.';
   if (!socketConnected(socketId)) return sendCallbackFailure(res, 409, appGone);
 
   try {

@@ -74,7 +74,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
   const [spotifyCodeError, setSpotifyCodeError] = useState('');
   const [spotifyCodeBusy, setSpotifyCodeBusy] = useState(false);
   // The sign-in link as it was when the listener went for it. The link names this
-  // connection, so a different one now means Music DJ reconnected and the server has
+  // connection, so a different one now means Vault Music reconnected and the server has
   // dropped the sign-in that code belonged to.
   const [spotifyCodeLink, setSpotifyCodeLink] = useState('');
   const spotifySignInDropped = spotifyCodeStep && !!spotifyCodeLink && onSpotifyLogin !== spotifyCodeLink;
@@ -411,7 +411,7 @@ export default function Search({ service, spotifyToken, spotifyRestoring, queue,
             ) : null}
             {spotifySignInDropped ? (
               <p className="spotify-code-error" role="alert">
-                Music DJ reconnected, so the sign-in you started was dropped. Use the link above to start again.
+                Vault Music reconnected, so the sign-in you started was dropped. Use the link above to start again.
               </p>
             ) : spotifyCodeError ? (
               <p className="spotify-code-error" role="alert">{spotifyCodeError}</p>
