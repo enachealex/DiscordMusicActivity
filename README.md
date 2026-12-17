@@ -1,6 +1,6 @@
-# DiscordMusicActivity
+# Vault Music
 
-Discord activity app for shared voice-channel music playback with YouTube and Spotify.
+Shared music playback with YouTube and Spotify: a Discord activity for voice channels, a website with Listen Together parties, and an Android app. (The repository keeps its original name, DiscordMusicActivity.)
 
 ## Local Development
 

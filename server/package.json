@@ -1,7 +1,7 @@
 {
   "name": "discord-music-activity-server",
   "version": "1.0.0",
-  "description": "Backend for Discord Music Activity",
+  "description": "Backend for Vault Music",
   "type": "module",
   "main": "index.js",
   "scripts": {

@@ -1,6 +1,6 @@
 {
-  "name": "JumpVault Music",
-  "short_name": "Music",
+  "name": "Vault Music",
+  "short_name": "Vault Music",
   "description": "Shared music playback for Discord voice channels and Listen Together rooms.",
   "start_url": "/",
   "scope": "/",

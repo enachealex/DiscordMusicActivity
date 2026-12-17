@@ -817,6 +817,7 @@ app.get('/health', (_req, res) => {
 // /download/android/meta reports the file is actually present, so a deploy
 // without the APK degrades to no banner rather than a dead link.
 const ANDROID_APK_FILENAME = 'JumpVaultMusic.apk';
+const ANDROID_APK_DOWNLOAD_NAME = 'VaultMusic.apk';
 const androidApkPath = join(__dirname, 'downloads', ANDROID_APK_FILENAME);
 // Written next to the APK by publish:apk. The installed app compares its own
 // versionCode with this to offer an in-app update; without it, no update is offered.
@@ -855,7 +856,9 @@ app.get('/download/android', async (_req, res) => {
   // The APK MIME type plus an attachment disposition is what makes the browser
   // prompt to download instead of trying to render the bytes.
   res.set('Content-Type', 'application/vnd.android.package-archive');
-  res.set('Content-Disposition', `attachment; filename="${ANDROID_APK_FILENAME}"`);
+  // The name people see when it downloads. The file on disk keeps its old name, which
+  // publish:apk and the version file are built around.
+  res.set('Content-Disposition', `attachment; filename="${ANDROID_APK_DOWNLOAD_NAME}"`);
   res.set('Cache-Control', 'no-cache');
   res.sendFile(androidApkPath);
 });

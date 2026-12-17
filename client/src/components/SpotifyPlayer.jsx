@@ -53,7 +53,8 @@ export default function SpotifyPlayer({
     onDebugEvent?.({ service: 'spotify', spotifySdkReady: true, lastEvent: 'sp:sdk-ready' });
 
     const player = new window.Spotify.Player({
-      name: 'Discord Music Activity',
+      // Shown in Spotify's list of devices to play on.
+      name: 'Vault Music',
       getOAuthToken: (cb) => cb(spotifyToken.access_token),
       volume: 0.7,
     });
