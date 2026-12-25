@@ -2,11 +2,14 @@
   "name": "discord-music-activity-mobile",
   "version": "1.0.0",
   "private": true,
-  "description": "Capacitor Android shell for the DiscordMusicActivity web app",
+  "description": "Capacitor Android and iOS shells for the DiscordMusicActivity web app",
   "scripts": {
-    "icons": "node scripts/gen-icons.mjs && capacitor-assets generate --android",
-    "sync": "cap sync android",
+    "icons": "node scripts/gen-icons.mjs && capacitor-assets generate --android --ios",
+    "sync": "cap sync",
+    "sync:android": "cap sync android",
+    "sync:ios": "cap sync ios",
     "open": "cap open android",
+    "open:ios": "cap open ios",
     "apk:debug": "cd android && gradlew.bat assembleDebug",
     "apk:release": "cd android && gradlew.bat assembleRelease",
     "publish:apk": "node scripts/publish-apk.mjs"
@@ -15,6 +18,7 @@
     "@capacitor/android": "^8.4.2",
     "@capacitor/cli": "^8.4.2",
     "@capacitor/core": "^8.4.2",
+    "@capacitor/ios": "^8.7.2",
     "@capgo/capacitor-media-session": "^8.0.29"
   },
   "devDependencies": {

@@ -317,8 +317,8 @@ export default function PlayerControls({
                   onClick={onBackgroundToggle}
                   title={
                     backgroundEnabled
-                      ? 'Background on — playback continues outside the app, with controls in the notification shade. Click to turn off.'
-                      : 'Background off — no media notification. Click to turn on.'
+                      ? 'Background on — playback continues outside the app, with lock-screen controls. Click to turn off.'
+                      : 'Background off — no lock-screen controls. Click to turn on.'
                   }
                 >
                   Background

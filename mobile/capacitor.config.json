@@ -6,6 +6,12 @@
     "allowMixedContent": false,
     "backgroundColor": "#1e1f22"
   },
+  "ios": {
+    "backgroundColor": "#1e1f22",
+    "contentInset": "always",
+    "preferredContentMode": "mobile",
+    "scrollEnabled": false
+  },
   "plugins": {
     "SystemBars": {
       "style": "DARK"

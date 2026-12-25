@@ -67,7 +67,9 @@ export default function AppUpdatePrompt() {
   }, []);
 
   useEffect(() => {
-    if (!window.Capacitor) return undefined;
+    // iOS has no sideloaded APK to offer. Capacitor is present there too, so
+    // gate on the Android shell rather than on Capacitor itself.
+    if (window.Capacitor?.getPlatform?.() !== 'android') return undefined;
     check();
     let lastCheck = Date.now();
     const onVisible = () => {
