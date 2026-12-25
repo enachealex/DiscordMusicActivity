@@ -1,12 +1,13 @@
-# Android app (`mobile/`)
+# Mobile apps (`mobile/`)
 
 A [Capacitor](https://capacitorjs.com) shell that runs the live web app —
-`https://discordmusic.thejumpvault.com` — as an installable Android app.
+`https://discordmusic.thejumpvault.com` — as an installable Android app and as
+an iOS app.
 
-The APK contains no copy of the UI. It loads the same site the browser does
-(`server.url` in `capacitor.config.json`), so **anything you deploy to the server
-appears in the app immediately — no rebuild, no reinstall.** You only rebuild the
-APK to change native things: app name, icon, permissions, target SDK.
+The native packages contain no copy of the UI. They load the same site the
+browser does (`server.url` in `capacitor.config.json`), so **anything you deploy
+to the server appears in the apps immediately — no rebuild, no reinstall.** You
+only rebuild to change native things: app name, icon, permissions, target SDK.
 
 That is the right shape here because the app can't work offline anyway: the queue,
 DJ state, search, and YouTube audio all live on the server behind Socket.IO.
@@ -84,15 +85,39 @@ signing (below) — which itself is a one-time uninstall for everyone.
 
 ## iOS
 
-There's no APK equivalent — Apple doesn't allow sideloading. iPhone users install
-the site as a home-screen web app instead (Safari → Share → Add to Home Screen),
-which the mobile banner walks them through. That path is powered by
-`client/public/manifest.webmanifest` and the `apple-*` meta tags in
-`client/index.html`; no build step and nothing in this folder is involved.
+`ios/` is the same shell as Android: it loads the live site, so web deploys
+reach iPhone and iPad with no rebuild. Capacitor 8 uses Swift Package Manager
+here, so there is no CocoaPods step.
 
-A native iOS build would need a Mac, Xcode, and a paid Apple Developer account
-($99/yr) even for TestFlight — `npx cap add ios` is the starting point if that
-ever becomes worth it.
+Requires a Mac with Xcode. Simulator builds do not need a paid Apple Developer
+account. Installing on a real device, TestFlight, and the App Store do.
+
+```bash
+cd mobile
+npm install
+npx cap sync ios
+npx cap open ios
+```
+
+Then pick an iPhone simulator in Xcode and run. From the command line:
+
+```bash
+cd mobile/ios/App
+xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator \
+  -destination 'platform=iOS Simulator,name=iPhone 27.2' \
+  -derivedDataPath build
+```
+
+`target="_blank"` links (Spotify sign-in, "Add to Discord") open in Safari.
+Capacitor already does that on iOS; Android needs the custom chrome client in
+`MainActivity`. Lock-screen controls come from the same Media Session plugin
+the Android app uses, and `UIBackgroundModes` includes `audio` so playback can
+continue after the listener leaves the app.
+
+Until the app is on the App Store, iPhone users can still install the site as a
+home-screen web app (Safari → Share → Add to Home Screen). That path is powered
+by `client/public/manifest.webmanifest` and the `apple-*` meta tags in
+`client/index.html`.
 
 ## Icons and splash
 
@@ -106,14 +131,15 @@ npm run icons
 ```
 
 That runs `scripts/gen-icons.mjs` (SVG → PNGs in `assets/` and `client/public/`)
-followed by `capacitor-assets generate --android` (PNGs → `android/app/src/main/res/**`).
+followed by `capacitor-assets generate --android --ios` (PNGs → Android
+`res/` and the iOS asset catalog).
 
 ## Changing the server it points at
 
 Edit `server.url` and `server.allowNavigation` in `capacitor.config.json`, then:
 
 ```bash
-cd mobile && npx cap sync android
+cd mobile && npx cap sync
 ```
 
 For local testing against a dev machine, point `server.url` at
@@ -133,16 +159,19 @@ otherwise). Don't ship that.
 - Capacitor already disables the WebView's media-gesture requirement, so autoplay
   works without extra config.
 - `www/offline.html` is shown if the server can't be reached (`server.errorPath`).
+- On iOS, `AppDelegate` claims an `AVAudioSession` playback category so
+  background audio is allowed, matching the `audio` background mode in
+  `Info.plist`.
 
 ## Known limits
 
-- **Background audio is best-effort.** Audio keeps playing when you leave the app,
-  but Android can reclaim the process at any time, and there are no lockscreen or
-  notification controls. Fixing that properly needs a foreground service plus the
-  web app calling the Media Session API.
+- **Background audio is best-effort.** The Media Session plugin puts play/pause
+  on the lock screen once the listener opts in. Android can still reclaim the
+  process; iOS can still suspend a WebView that is not actually playing.
 - **Spotify playback needs Premium**, same as on the web.
-- This wraps a website, so Google Play's "minimum functionality" policy may reject
-  it as-is. Sideloading is unaffected.
+- This wraps a website, so Google Play's "minimum functionality" policy and
+  Apple's App Store Review Guideline 4.2 may reject it as-is. Sideloading on
+  Android is unaffected. iOS has no sideload path.
 
 ## Release signing
 

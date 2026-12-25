@@ -2439,11 +2439,22 @@ html.lanparty .app {
      31px, which is what made them loom over the row. All three share a height
      now. 40px rather than the field's old 31px so the buttons stay comfortably
      tappable — the field grows to meet them instead of them shrinking to it. */
-  .search-input-row .search-input,
   .search-input-row .btn-search,
   .search-input-row .btn-mobile-search-back {
     min-height: 40px;
     font-size: 13px;
+  }
+  .search-input-row .search-input {
+    min-height: 40px;
+  }
+  /* iOS zooms the page when a focused field is under 16px, which then leaves
+     the WebView shifted sideways. Keep phone text fields at 16px. */
+  .search-input-row .search-input,
+  .new-playlist-input,
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
   .search-input-row .btn-search,
   .search-input-row .btn-mobile-search-back {

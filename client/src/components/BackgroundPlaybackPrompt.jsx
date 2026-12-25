@@ -9,10 +9,10 @@ export default function BackgroundPlaybackPrompt({ onAllow, onDecline }) {
       <div className="bgp-card">
         <h2 className="bgp-title" id="bgp-title">Keep playing in the background?</h2>
         <p className="bgp-body">
-          Show playback in your notification shade and on the lock screen, with play,
-          pause and skip — and keep the music going while you're in other apps.
+          Show playback on the lock screen, with play, pause and skip — and keep the
+          music going while you're in other apps.
         </p>
-        <p className="bgp-note">Adds an ongoing notification while something is playing.</p>
+        <p className="bgp-note">Adds lock-screen and system media controls while something is playing.</p>
         <div className="bgp-actions">
           <button type="button" className="bgp-btn bgp-btn-secondary" onClick={onDecline}>
             Not now

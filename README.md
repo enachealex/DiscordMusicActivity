@@ -147,13 +147,15 @@ before building for production, or the production bundle will accept only that o
   without Widevine, so Spotify tracks will not play there. **YouTube works** in the
   desktop app. For Spotify, open LAN Party in a regular browser such as Chrome or Edge.
 
-## Android App
+## Android and iOS apps
 
-`mobile/` is a Capacitor shell that installs the live site as an Android app. It
-ships no copy of the UI, so server deploys reach the app with no rebuild.
+`mobile/` is a Capacitor shell that installs the live site as an Android app
+and as an iOS app. It ships no copy of the UI, so server deploys reach both
+apps with no rebuild.
 
 ```bash
 cd mobile/android && ./gradlew assembleDebug
+cd mobile && npx cap sync ios && npx cap open ios
 ```
 
 See [mobile/README.md](mobile/README.md) for signing, icons, and known limits.
